@@ -66,7 +66,26 @@ main {
   display: grid;
   place-items: center;
   flex: 1;
-  padding: 20px 16px 12vh;
+  padding: 20px 16px 6vh;
+}
+footer {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 14px 12px max(14px, env(safe-area-inset-bottom));
+  background: #103f38;
+  color: #f8f7ef;
+  font-size: 13px;
+}
+footer a,
+footer a:hover {
+  color: #d5f4e3;
+  text-underline-offset: 3px;
+}
+footer a:hover {
+  color: white;
 }
 section,
 dialog {
@@ -308,7 +327,7 @@ button:disabled {
     width: 30px;
   }
   main {
-    padding-bottom: 15vh;
+    padding-bottom: 7vh;
   }
   section {
     padding: 28px 21px;

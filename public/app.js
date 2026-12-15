@@ -113,12 +113,12 @@ function login(reason = "", create = false) {
   const ownerSetup = !demo && !create && salt === null;
   const setup = create || ownerSetup;
   card.innerHTML = `<div class="icon">${lock}</div><h1>${create ? "Create a vault" : setup ? "Set up your vault" : "Unlock your vault"}</h1>
- <p>${setup ? "Choose a unique passphrase of at least six random words. There is no reset." : "Access your emergency contacts securely."}</p>
+ <p>${setup ? "Use at least 8 characters. Longer, unique passphrases are safer. There is no reset." : "Access your emergency contacts securely."}</p>
  ${demo ? "<small>Demo only · Use <b>sample</b>, not a real passphrase.</small>" : ""}
  <form autocomplete="off">
  ${!demo && !ownerSetup ? `<label for="alias">Vault ID</label><input id="alias" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="e.g. river-pine" ${create ? "required" : ""}><small>${create ? "4–32 letters, digits, hyphens or underscores. Start with a letter or digit. Avoid personal details. Remember your ID and passphrase." : "Original site owner? Leave this blank."}</small>` : ""}
  ${ownerSetup ? '<label for="code">One-time setup code</label><input id="code" type="password" required minlength="20">' : ""}
- <label for="pass">Vault passphrase</label><div class="field"><input autocomplete="off" id="pass" type="password" placeholder="Enter your passphrase" required ${setup ? 'minlength="24"' : ""}><button type="button" id="eye" aria-label="Show passphrase">${eye}</button></div>
+ <label for="pass">Vault passphrase</label><div class="field"><input autocomplete="off" id="pass" type="password" placeholder="Enter your passphrase" required ${setup ? 'minlength="8"' : ""}><button type="button" id="eye" aria-label="Show passphrase">${eye}</button></div>
  ${setup ? '<label for="repeat">Confirm passphrase</label><input id="repeat" type="password" required>' : ""}
  ${create ? "<small>Anyone with your ID and passphrase can access your contacts. Shared free hosting has usage limits. Keep a backup.</small>" : ""}${message}<button class="primary">${setup ? "Create" : "Unlock"} vault ${svg('<path d="M4 12h16m-6-6 6 6-6 6"/>')}</button></form>
  ${demo ? "" : `<button class="center" id="switch">${create ? "Back to sign in" : "Create a vault"}</button>`}<button class="center" id="assist">${demo ? "Try demo contacts" : "Need help accessing your vault?"}</button>${note}`;
@@ -144,11 +144,10 @@ function login(reason = "", create = false) {
       if (value === "sample") return sample();
       throw Error("Use sample to unlock the demo.");
     }
-    if (
-      setup &&
-      ($("repeat").value !== value || value.trim().split(/\s+/).length < 6)
-    )
-      throw Error("Use six or more words and make sure both entries match.");
+    if (setup && Array.from(value.trim().normalize("NFC")).length < 8)
+      throw Error("Use at least 8 characters, excluding outer spaces.");
+    if (setup && $("repeat").value !== value)
+      throw Error("The passphrases do not match.");
     const code = $("code")?.value;
     const id = $("alias")?.value.trim().toLowerCase() || "";
     if ((create || id) && !/^[a-z0-9][a-z0-9_-]{3,31}$/.test(id))

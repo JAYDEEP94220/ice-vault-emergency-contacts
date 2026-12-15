@@ -4,7 +4,7 @@ A community emergency address book with private, independently encrypted vaults.
 
 ## Use a community vault
 
-Choose **Create a vault**, pick a unique non-identifying ID (4–32 letters, numbers, underscores or hyphens starting with a letter or digit) and a unique six-word random passphrase of at least 24 characters. IDs are case insensitive. Remember both: there is no recovery. The original deployment owner continues to sign in with a blank ID and the original passphrase. No migration is required.
+Choose **Create a vault**, pick a unique non-identifying ID (4–32 letters, numbers, underscores or hyphens starting with a letter or digit) and a unique passphrase of at least 8 characters (longer is safer). IDs are case insensitive. Remember both: there is no recovery. The original deployment owner continues to sign in with a blank ID and the original passphrase. No migration is required.
 
 Each ID routes to its own Durable Object using a separate namespace from the original owner. The host receives the ID; ID availability is visible. There is no directory, shared address book, verified identity or password reset. Community users can remove their active record in **Manage my vault → Delete my vault**; the ID becomes reusable. Provider backup retention may still apply. All users share the deployment’s quotas. Review abuse controls, privacy obligations and availability before promoting a public service. Registration is open and rate limited, not bot-proof.
 
@@ -37,7 +37,7 @@ Follow the browser authorization prompt. If prompted, pick a short workers.dev s
    npx wrangler secret put SETUP_CODE
    ```
 
-2. Open the deployed URL, enter that same code and choose a unique passphrase of at least six independently random words and 24 characters. Keep an offline copy in a safe place. Avoid quotes, song lyrics and personal details. The setup code cannot open an existing vault.
+2. Open the deployed URL, enter that same code and choose a unique passphrase of at least 8 characters, preferably several random words. Keep an offline copy in a safe place. Avoid quotes, song lyrics and personal details. The setup code cannot open an existing vault.
 3. Add emergency contacts with international dialing codes. Mark the most urgent ones as priority. Lock, then verify on a second device. Once verified, remove the now-unneeded setup secret with `npx wrangler secret delete SETUP_CODE`. Existing vaults do not need it.
 4. Memorize the exact address and practice unlocking periodically. Carry a paper copy of critical numbers in case of an outage. Do not use a public link shortener for a passphrase entry page.
 
