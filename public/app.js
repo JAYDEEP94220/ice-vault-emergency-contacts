@@ -1,5 +1,7 @@
 import { demo } from "./config.js";
 import { derive, seal, unseal, b64, random } from "./crypto.js";
+import { importer } from "./import.js";
+import { limit } from "./csv.js";
 const $ = (id) => document.getElementById(id);
 const card = $("card"),
   dialog = document.querySelector("dialog");
@@ -29,22 +31,27 @@ let session,
   salt;
 const message = '<div class="error" id="error" role="alert"></div>';
 const note = `<div class="note">${shield} Encrypted on your device</div>`;
-async function api(body) {
+async function api(body, id = "") {
+  const headers = id ? { "X-Vault-ID": id } : {};
   const r = await fetch(
     "./api/vault",
     body
       ? {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { ...headers, "Content-Type": "application/json" },
           body: JSON.stringify(body),
         }
-      : { cache: "no-store" },
+      : { headers, cache: "no-store" },
   );
   if (!r.ok)
     throw Error(
       {
-        403: "Incorrect passphrase or setup code.",
-        409: "Vault changed elsewhere. Lock and reopen before editing.",
+        403: "Check your vault ID and passphrase.",
+        413: "This vault is too large. Select fewer contacts.",
+        409:
+          body?.action === "create"
+            ? "That ID is taken. Choose a different one."
+            : "Vault changed elsewhere. Lock and reopen before editing.",
         429: "Too many attempts. Wait a minute and try again.",
       }[r.status] ||
         "Cannot reach your vault. Check your connection and retry.",
@@ -102,18 +109,25 @@ function form(action) {
     }
   };
 }
-function login(reason = "") {
-  const setup = !demo && salt === null;
-  card.innerHTML = `<div class="icon">${lock}</div><h1>${setup ? "Set up your vault" : "Unlock your vault"}</h1>
+function login(reason = "", create = false) {
+  const ownerSetup = !demo && !create && salt === null;
+  const setup = create || ownerSetup;
+  card.innerHTML = `<div class="icon">${lock}</div><h1>${create ? "Create a vault" : setup ? "Set up your vault" : "Unlock your vault"}</h1>
  <p>${setup ? "Choose a unique passphrase of at least six random words. There is no reset." : "Access your emergency contacts securely."}</p>
  ${demo ? "<small>Demo only · Use <b>sample</b>, not a real passphrase.</small>" : ""}
  <form autocomplete="off">
- ${setup ? '<label for="code">One-time setup code</label><input id="code" type="password" required minlength="20">' : ""}
+ ${!demo && !ownerSetup ? `<label for="alias">Vault ID</label><input id="alias" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="e.g. river-pine" ${create ? "required" : ""}><small>${create ? "4–32 letters, digits, hyphens or underscores. Start with a letter or digit. Avoid personal details. Remember your ID and passphrase." : "Original site owner? Leave this blank."}</small>` : ""}
+ ${ownerSetup ? '<label for="code">One-time setup code</label><input id="code" type="password" required minlength="20">' : ""}
  <label for="pass">Vault passphrase</label><div class="field"><input autocomplete="off" id="pass" type="password" placeholder="Enter your passphrase" required ${setup ? 'minlength="24"' : ""}><button type="button" id="eye" aria-label="Show passphrase">${eye}</button></div>
  ${setup ? '<label for="repeat">Confirm passphrase</label><input id="repeat" type="password" required>' : ""}
- ${message}<button class="primary">${setup ? "Create" : "Unlock"} vault ${svg('<path d="M4 12h16m-6-6 6 6-6 6"/>')}</button></form>
- <button class="center" id="assist">${demo ? "Try demo contacts" : "Need help accessing your vault?"}</button>${note}`;
+ ${create ? "<small>Anyone with your ID and passphrase can access your contacts. Shared free hosting has usage limits. Keep a backup.</small>" : ""}${message}<button class="primary">${setup ? "Create" : "Unlock"} vault ${svg('<path d="M4 12h16m-6-6 6 6-6 6"/>')}</button></form>
+ ${demo ? "" : `<button class="center" id="switch">${create ? "Back to sign in" : "Create a vault"}</button>`}<button class="center" id="assist">${demo ? "Try demo contacts" : "Need help accessing your vault?"}</button>${note}`;
   $("error").textContent = reason;
+  if (!demo)
+    $("switch").onclick = () => {
+      epoch++;
+      login("", !create);
+    };
   $("assist").onclick = () => (demo ? sample() : dialog.showModal());
   $("eye").onclick = () => {
     const show = $("pass").type === "password";
@@ -136,18 +150,26 @@ function login(reason = "") {
     )
       throw Error("Use six or more words and make sure both entries match.");
     const code = $("code")?.value;
-    const s = setup ? b64(random(16)) : salt;
+    const id = $("alias")?.value.trim().toLowerCase() || "";
+    if ((create || id) && !/^[a-z0-9][a-z0-9_-]{3,31}$/.test(id))
+      throw Error(
+        "Use 4–32 letters, numbers, hyphens or underscores, starting with a letter or number.",
+      );
+    const s = setup ? b64(random(16)) : id ? (await api(null, id)).salt : salt;
+    if (!s) throw Error("Check your vault ID and passphrase.");
+    if (tag !== epoch) return;
     const { key, proof } = await derive(value, s);
     if (tag !== epoch) return;
     const result = await api(
       setup
         ? { action: "create", proof, salt: s, code, box: await seal(key, []) }
         : { action: "open", proof },
+      id,
     );
     const contacts = setup ? [] : await unseal(key, result.box);
     if (tag !== epoch) return;
-    salt = s;
-    session = { key, proof, contacts, version: result.version };
+    if (!id) salt = s;
+    session = { id, key, proof, contacts, version: result.version };
     reset();
     list();
   });
@@ -172,10 +194,18 @@ const bar = (title) =>
 const status = demo
   ? "Demo · Changes disappear when locked."
   : "Locks when hidden or idle for 2 minutes.";
-function list() {
+function list(notice = "") {
   card.innerHTML =
     bar("Emergency contacts") +
-    `<input id="search" type="search" aria-label="Search contacts" placeholder="Search contacts" autocomplete="off"><div id="rows"></div><button class="primary" id="add">+ Add contact</button><div class="note">${status}</div>`;
+    `<input id="search" type="search" aria-label="Search contacts" placeholder="Search contacts" autocomplete="off"><div class="bar actions"><button class="primary" id="add">+ Add contact</button><button id="import">Import CSV</button></div><small id="notice"></small><div id="rows"></div><div class="note">${status}</div>${session.id ? '<details><summary>Manage my vault</summary><p id="identity"></p><button class="center danger" id="remove">Delete my vault</button></details>' : ""}`;
+  $("notice").textContent =
+    notice || session.contacts.length + " / " + limit + " contacts";
+  $("import").onclick = () =>
+    importer({ card, bar, list, exit, save, current: session });
+  if (session.id) {
+    $("identity").textContent = "Vault ID: " + session.id;
+    $("remove").onclick = removeVault;
+  }
   $("lock").onclick = () => exit();
   $("add").onclick = () => edit(-1);
   $("search").oninput = () => {
@@ -255,34 +285,60 @@ function edit(i) {
         throw Error("Enter a name and a valid phone number.");
       contacts[i < 0 ? contacts.length : i] = item;
     }
-    if (contacts.length > 100) throw Error("Limit: 100 contacts.");
-    contacts.sort(
-      (a, b) =>
-        Number(!!b.star) - Number(!!a.star) || a.name.localeCompare(b.name),
-    );
     const f = card.querySelector("form");
-    f.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    f.inert = true;
     try {
-      if (!demo) {
-        const box = await seal(current.key, contacts);
-        if (session !== current) return;
-        current.version = (
-          await api({
-            action: "save",
-            proof: current.proof,
-            version: current.version,
-            box,
-          })
-        ).version;
-      }
-      if (session === current) {
-        current.contacts = contacts;
-        list();
-      }
+      await save(current, contacts);
     } finally {
-      f.querySelectorAll("button").forEach((b) => (b.disabled = false));
+      f.inert = false;
     }
   });
+}
+function removeVault() {
+  const current = session;
+  card.innerHTML =
+    bar("Delete vault") +
+    '<p>All contacts will be removed. This cannot be undone. Your ID will become available again.</p><form><label for="confirm">Type your vault ID to confirm</label><input id="confirm" required autocomplete="off">' +
+    message +
+    '<button class="primary">Permanently delete vault</button><button type="button" class="center" id="cancel">Cancel</button></form>';
+  $("lock").onclick = () => exit();
+  $("cancel").onclick = () => list();
+  form(async () => {
+    if ($("confirm").value !== current.id)
+      throw Error("Vault ID does not match.");
+    $("cancel").disabled = true;
+    try {
+      await api(
+        { action: "remove", proof: current.proof, version: current.version },
+        current.id,
+      );
+      if (session === current) exit("Vault deleted.");
+    } finally {
+      if (session === current) $("cancel").disabled = false;
+    }
+  });
+}
+async function save(current, contacts, notice = "") {
+  if (contacts.length > limit)
+    throw Error("Limit: " + limit + " phone numbers.");
+  contacts.sort(
+    (a, b) =>
+      Number(!!b.star) - Number(!!a.star) || a.name.localeCompare(b.name),
+  );
+  if (!demo) {
+    const box = await seal(current.key, contacts);
+    if (session !== current) return;
+    current.version = (
+      await api(
+        { action: "save", proof: current.proof, version: current.version, box },
+        current.id,
+      )
+    ).version;
+  }
+  if (session === current) {
+    current.contacts = contacts;
+    list(notice);
+  }
 }
 async function init() {
   try {

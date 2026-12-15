@@ -16,6 +16,9 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname !== "/api/vault") return fail(404);
+    const id = req.headers.get("X-Vault-ID") || "";
+    if (id && !/^[a-z0-9][a-z0-9_-]{3,31}$/.test(id)) return fail(400);
+    const key = req.headers.get("CF-Connecting-IP") || "local";
     if (req.method === "POST") {
       if (
         req.headers.get("Origin") !== url.origin ||
@@ -25,14 +28,18 @@ export default {
       if (
         !(
           Number(req.headers.get("content-length")) > 0 &&
-          Number(req.headers.get("content-length")) < 100000
+          Number(req.headers.get("content-length")) < 950000
         )
       )
         return fail(413);
-      const key = req.headers.get("CF-Connecting-IP") || "local";
-      if (!(await env.LIMIT.limit({ key })).success) return fail(429);
     } else if (req.method !== "GET") return fail(405);
-    return env.VAULT.getByName("owner").fetch(req);
+    if (
+      (id || req.method === "POST") &&
+      !(await env.LIMIT.limit({ key })).success
+    )
+      return fail(429);
+    const name = id ? "member:" + (await digest(id)) : "owner";
+    return env.VAULT.getByName(name).fetch(req);
   },
 };
 
@@ -50,6 +57,18 @@ export class Vault extends DurableObject {
       return fail(400);
     }
     if (!encoded(input?.proof, 44)) return fail(400);
+    const member = !!req.headers.get("X-Vault-ID");
+    if (member && input.action === "create") {
+      if (Number(req.headers.get("content-length")) > 1024) return fail(413);
+      if (
+        !(
+          await this.env.SIGNUPS.limit({
+            key: req.headers.get("CF-Connecting-IP") || "local",
+          })
+        ).success
+      )
+        return fail(429);
+    }
     const verifier = await digest(input.proof);
     return this.ctx.blockConcurrencyWhile(async () => {
       const v = await store.get("record");
@@ -57,15 +76,25 @@ export class Vault extends DurableObject {
         if (
           input.action !== "create" ||
           !encoded(input.salt, 24) ||
-          !this.env.SETUP_CODE ||
-          this.env.SETUP_CODE.length < 20 ||
-          input.code !== this.env.SETUP_CODE
+          (!member &&
+            (!this.env.SETUP_CODE ||
+              this.env.SETUP_CODE.length < 20 ||
+              input.code !== this.env.SETUP_CODE))
         )
           return fail(403);
       } else {
+        if (input.action === "create") return fail(409);
         if (verifier !== v.verifier) return fail(403);
         if (input.action === "open")
           return reply({ box: v.box, version: v.version });
+        if (
+          member &&
+          input.action === "remove" &&
+          input.version === v.version
+        ) {
+          await store.delete("record");
+          return reply({ removed: true });
+        }
         if (input.action !== "save" || input.version !== v.version)
           return fail(409);
       }

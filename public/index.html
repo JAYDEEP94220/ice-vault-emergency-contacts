@@ -21,15 +21,48 @@
     <dialog>
       <button id="close" aria-label="Close">×</button>
       <h2>How it works</h2>
+      <details id="export-guide">
+        <summary>How do I get a contacts CSV?</summary>
+        <p>
+          <a
+            target="_blank"
+            rel="noreferrer"
+            href="https://support.google.com/contacts/answer/7199294?hl=en-IN"
+            >Google Contacts</a
+          >
+          on desktop: select contacts, then More actions → Export → Google CSV →
+          Export.
+        </p>
+        <p>
+          <a
+            target="_blank"
+            rel="noreferrer"
+            href="https://support.microsoft.com/en-us/Outlook/export-contacts-from-outlook-com-or-outlook-on-the-web"
+            >Outlook on the web</a
+          >: People → Manage contacts → Export contacts → choose a folder or all
+          → Export.
+        </p>
+        <p>
+          Other services: export CSV with a header row, or use the
+          <a href="./contacts.csv" download>sample CSV</a>. Keep phone columns
+          as text to preserve + and leading zeros. VCF files need conversion
+          first.
+        </p>
+        <small
+          >Switching tabs locks the vault. Export first on a trusted computer.
+          Unlock, choose Import CSV and review numbers before saving. Remove
+          unencrypted copies when done.</small
+        >
+      </details>
       <p>
-        <b>Set up once.</b> On your own trusted device, enter your deployment’s
-        setup code, choose a unique passphrase and add your most important
-        numbers.
+        <b>Set up once.</b> Choose Create a vault on a trusted device. Pick a
+        memorable ID and six random words. Add numbers manually or import a CSV.
+        Each vault is private. No public directory or sharing.
       </p>
       <p>
         <b>In an emergency.</b> Open your personal site in a private window and
-        enter your passphrase. Tap a number to call. No email or phone code
-        needed.
+        enter your ID and passphrase. Only the original site owner leaves the ID
+        blank. Tap a number to call. No email or phone code needed.
       </p>
       <p>
         <b>Before you leave.</b> Lock the vault and close the window. Calls may
@@ -37,8 +70,10 @@
         monitored.
       </p>
       <p>
-        Keep a paper backup. There’s no passphrase reset or way to recover lost
-        encryption keys.
+        Keep a paper backup. There’s no ID or passphrase recovery. ID
+        availability is public, so avoid identifying details. The host receives
+        your ID and encrypted vault, not the CSV. Shared usage limits may affect
+        availability.
       </p>
     </dialog>
   </body>

@@ -1,6 +1,20 @@
 # ICE Vault
 
-A single-owner emergency address book. Open your site in a modern browser over HTTPS, type one memorized passphrase and tap a number to call. No phone, inbox or authenticator required to unlock. Intended for a short list of critical contacts, not your only safety plan.
+A community emergency address book with private, independently encrypted vaults. No email or phone is needed to sign in. Do not rely on this service as your only safety plan.
+
+## Use a community vault
+
+Choose **Create a vault**, pick a unique non-identifying ID (4–32 letters, numbers, underscores or hyphens starting with a letter or digit) and a unique six-word random passphrase of at least 24 characters. IDs are case insensitive. Remember both: there is no recovery. The original deployment owner continues to sign in with a blank ID and the original passphrase. No migration is required.
+
+Each ID routes to its own Durable Object using a separate namespace from the original owner. The host receives the ID; ID availability is visible. There is no directory, shared address book, verified identity or password reset. Community users can remove their active record in **Manage my vault → Delete my vault**; the ID becomes reusable. Provider backup retention may still apply. All users share the deployment’s quotas. Review abuse controls, privacy obligations and availability before promoting a public service. Registration is open and rate limited, not bot-proof.
+
+## Import CSV
+
+Export first on a trusted computer. Open **Import CSV** after unlocking, map columns as needed, review the selection and confirm. The browser parses the file locally. Only the resulting encrypted contact list is saved. A [fictional template](public/contacts.csv) is included.
+
+- [Google Contacts](https://support.google.com/contacts/answer/7199294?hl=en-IN): select contacts, More actions → Export → Google CSV → Export.
+- [Outlook on the web](https://support.microsoft.com/en-us/Outlook/export-contacts-from-outlook-com-or-outlook-on-the-web): People → Manage contacts → Export contacts → choose contacts → Export.
+- Other services: UTF-8 with headings, comma, semicolon, tab or pipe separators, up to 5 MB. Keep numbers as text. Select one phone column or all recognized phone columns. Different numbers count separately. Exact digit matches are skipped, even for different names. Check shared family numbers and country codes. No automatic country code inference, vCard, extensions, XLSX, or scientific notation. Remove plaintext files after use.
 
 ## Publish on your own Cloudflare account
 
@@ -40,7 +54,7 @@ Use a private window on a device you trust. Verify the URL before typing. Declin
 - Contact fields are encrypted together in the browser with AES-256-GCM and a new 96-bit IV for each save. PBKDF2-SHA-256 (600,000 iterations, 16-byte random salt) and HKDF separate encryption and API authorization keys. The server stores a hash of the authorization value, encrypted data, public salt and revision. The passphrase and encryption key are not sent to the API.
 - The authorization value is reusable and sensitive. HTTPS and trustworthy hosting are essential. The server can see request metadata. Compromised hosting could serve altered JavaScript. A database copy permits offline passphrase guesses. IP rate limiting (30 POSTs per minute per location) is not a guarantee against abuse.
 - Anyone who knows the passphrase can read or edit the vault. There is no identity check, reset, recovery, or in-app passphrase rotation. If exposed, create a fresh deployment with a new passphrase and retire the old one after verification. This project is not independently audited.
-- Up to 100 manually entered contacts. Concurrent stale writes are rejected. The app does not store contacts in browser storage, but cannot control password managers, device history, or screenshots. No real data belongs in GitHub.
+- Up to 1,000 numbers per vault, within the 950 KB encoded request limit. Concurrent stale writes are rejected. The app does not store contacts in browser storage, but cannot control password managers, device history, or screenshots. No real data belongs in GitHub.
 
 ## Development
 

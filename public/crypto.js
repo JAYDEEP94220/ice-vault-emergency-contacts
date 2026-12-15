@@ -1,6 +1,11 @@
 const utf = new TextEncoder();
-export const b64 = (bytes) =>
-  btoa(String.fromCharCode(...new Uint8Array(bytes)));
+export const b64 = (bytes) => {
+  const data = new Uint8Array(bytes);
+  let raw = "";
+  for (let i = 0; i < data.length; i += 8192)
+    raw += String.fromCharCode(...data.subarray(i, i + 8192));
+  return btoa(raw);
+};
 const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 export const random = (n) => crypto.getRandomValues(new Uint8Array(n));
 export async function derive(phrase, salt) {

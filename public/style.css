@@ -218,6 +218,74 @@ small,
   margin: 0;
   font-size: 21px;
 }
+.actions {
+  margin: 14px 0;
+}
+.actions button {
+  flex: 1;
+  min-height: 46px;
+  margin: 0;
+  border-radius: 10px;
+  font-size: 14px;
+}
+#import {
+  background: #e1f1e9;
+  color: #115943;
+}
+#rows {
+  max-height: 43vh;
+  overflow: auto;
+}
+#rows p {
+  margin-top: 20px;
+}
+.importer,
+details {
+  text-align: left;
+  font-size: 14px;
+}
+details,
+.importer p {
+  margin: 14px 0;
+}
+summary,
+.importer a {
+  color: #11604d;
+  cursor: pointer;
+  font-weight: 600;
+}
+.importer select {
+  width: 100%;
+  font: inherit;
+  padding: 9px;
+  background: white;
+  color: inherit;
+  border: 1px solid #bccbc4;
+  border-radius: 9px;
+}
+#mapping {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 10px;
+}
+.choices {
+  max-height: 240px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.choices label {
+  margin: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid #dce5df;
+  cursor: pointer;
+}
+#csv {
+  font-size: 14px;
+}
+#assist {
+  font-size: 13px;
+  margin-top: 0;
+}
 #search {
   margin-top: 18px;
 }
