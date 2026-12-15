@@ -1,5 +1,5 @@
 # ICE Vault
-
+**Access Link:** **[Visit Site](https://ice.dials.workers.dev)**
 A community emergency address book with private, independently encrypted vaults. No email or phone is needed to sign in. Do not rely on this service as your only safety plan.
 
 ## Use a community vault
