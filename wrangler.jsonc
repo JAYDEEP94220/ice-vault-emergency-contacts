@@ -1,5 +1,7 @@
 {
   "name": "ice",
+  "workers_dev": true,
+  "preview_urls": false,
   "ratelimits": [
     {
       "name": "LIMIT",
