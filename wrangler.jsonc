@@ -1,5 +1,5 @@
 {
-  "name": "ice-vault",
+  "name": "ice",
   "ratelimits": [
     {
       "name": "LIMIT",
