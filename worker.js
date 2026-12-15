@@ -59,7 +59,7 @@ export class Vault extends DurableObject {
     if (!encoded(input?.proof, 44)) return fail(400);
     const member = !!req.headers.get("X-Vault-ID");
     if (member && input.action === "create") {
-      if (Number(req.headers.get("content-length")) > 1024) return fail(413);
+      if (Number(req.headers.get("content-length")) > 4096) return fail(413);
       if (
         !(
           await this.env.SIGNUPS.limit({
@@ -68,8 +68,40 @@ export class Vault extends DurableObject {
         ).success
       )
         return fail(429);
+      const hostname = new URL(req.url).hostname;
+      if (hostname !== "localhost" && hostname !== "127.0.0.1") {
+        if (
+          !this.env.TURNSTILE_SECRET ||
+          typeof input.token !== "string" ||
+          !input.token ||
+          input.token.length > 2048
+        )
+          return fail(422);
+        const check = await fetch(
+          "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+          {
+            method: "POST",
+            body: new URLSearchParams({
+              secret: this.env.TURNSTILE_SECRET,
+              response: input.token,
+            }),
+          },
+        )
+          .then((r) => r.json())
+          .catch(() => null);
+        if (
+          !check?.success ||
+          check.hostname !== hostname ||
+          check.action !== "signup"
+        )
+          return fail(422);
+      }
     }
     const verifier = await digest(input.proof);
+    const rotate = input.action === "rotate";
+    if (rotate && (!encoded(input.nextProof, 44) || !encoded(input.salt, 24)))
+      return fail(400);
+    const next = rotate ? await digest(input.nextProof) : verifier;
     return this.ctx.blockConcurrencyWhile(async () => {
       const v = await store.get("record");
       if (!v) {
@@ -95,7 +127,7 @@ export class Vault extends DurableObject {
           await store.delete("record");
           return reply({ removed: true });
         }
-        if (input.action !== "save" || input.version !== v.version)
+        if ((!rotate && input.action !== "save") || input.version !== v.version)
           return fail(409);
       }
       const box = input.box;
@@ -109,8 +141,8 @@ export class Vault extends DurableObject {
       const version = (v?.version || 0) + 1;
       await store.put("record", {
         version,
-        verifier,
-        salt: v?.salt || input.salt,
+        verifier: next,
+        salt: rotate ? input.salt : v?.salt || input.salt,
         box: { iv: box.iv, data: box.data },
       });
       return reply({ version });

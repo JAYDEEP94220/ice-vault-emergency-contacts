@@ -1,3 +1,6 @@
+import { unpack } from "./portable.js";
+import { panel } from "./tools.js";
+import { challenge } from "./challenge.js";
 import { demo } from "./config.js";
 import { derive, seal, unseal, b64, random } from "./crypto.js";
 import { importer } from "./import.js";
@@ -52,6 +55,7 @@ async function api(body, id = "") {
           body?.action === "create"
             ? "That ID is taken. Choose a different one."
             : "Vault changed elsewhere. Lock and reopen before editing.",
+        422: "Verification expired. Please complete the check again.",
         429: "Too many attempts. Wait a minute and try again.",
       }[r.status] ||
         "Cannot reach your vault. Check your connection and retry.",
@@ -109,7 +113,10 @@ function form(action) {
     }
   };
 }
+let widget;
 function login(reason = "", create = false) {
+  widget?.destroy();
+  widget = null;
   const ownerSetup = !demo && !create && salt === null;
   const setup = create || ownerSetup;
   card.innerHTML = `<div class="icon">${lock}</div><h1>${create ? "Create a vault" : setup ? "Set up your vault" : "Unlock your vault"}</h1>
@@ -120,9 +127,12 @@ function login(reason = "", create = false) {
  ${ownerSetup ? '<label for="code">One-time setup code</label><input id="code" type="password" required minlength="20">' : ""}
  <label for="pass">Vault passphrase</label><div class="field"><input autocomplete="off" id="pass" type="password" placeholder="Enter your passphrase" required ${setup ? 'minlength="8"' : ""}><button type="button" id="eye" aria-label="Show passphrase">${eye}</button></div>
  ${setup ? '<label for="repeat">Confirm passphrase</label><input id="repeat" type="password" required>' : ""}
+ ${!setup && !demo ? '<label class="readonly"><input id="readonly" type="checkbox"> Read-only · borrowed device</label>' : ""}
+ ${create ? '<div id="check"></div>' : ""}
  ${create ? "<small>Anyone with your ID and passphrase can access your contacts. Shared free hosting has usage limits. Keep a backup.</small>" : ""}${message}<button class="primary">${setup ? "Create" : "Unlock"} vault ${svg('<path d="M4 12h16m-6-6 6 6-6 6"/>')}</button></form>
  ${demo ? "" : `<button class="center" id="switch">${create ? "Back to sign in" : "Create a vault"}</button>`}<button class="center" id="assist">${demo ? "Try demo contacts" : "Need help accessing your vault?"}</button>${note}`;
   $("error").textContent = reason;
+  if (create) widget = challenge($("check"));
   if (!demo)
     $("switch").onclick = () => {
       epoch++;
@@ -148,33 +158,63 @@ function login(reason = "", create = false) {
       throw Error("Use at least 8 characters, excluding outer spaces.");
     if (setup && $("repeat").value !== value)
       throw Error("The passphrases do not match.");
+    const readonly = !!$("readonly")?.checked;
+    const token = create ? widget.get() : undefined;
     const code = $("code")?.value;
     const id = $("alias")?.value.trim().toLowerCase() || "";
     if ((create || id) && !/^[a-z0-9][a-z0-9_-]{3,31}$/.test(id))
       throw Error(
         "Use 4–32 letters, numbers, hyphens or underscores, starting with a letter or number.",
       );
-    const s = setup ? b64(random(16)) : id ? (await api(null, id)).salt : salt;
+    const s = setup ? b64(random(16)) : (await api(null, id)).salt;
     if (!s) throw Error("Check your vault ID and passphrase.");
     if (tag !== epoch) return;
     const { key, proof } = await derive(value, s);
     if (tag !== epoch) return;
-    const result = await api(
-      setup
-        ? { action: "create", proof, salt: s, code, box: await seal(key, []) }
-        : { action: "open", proof },
-      id,
+    let result;
+    try {
+      result = await api(
+        setup
+          ? {
+              action: "create",
+              proof,
+              salt: s,
+              code,
+              token,
+              box: await seal(key, []),
+            }
+          : { action: "open", proof },
+        id,
+      );
+    } catch (e) {
+      if (tag === epoch) widget?.reset();
+      throw e;
+    }
+    const { contacts, medical } = unpack(
+      setup ? [] : await unseal(key, result.box),
     );
-    const contacts = setup ? [] : await unseal(key, result.box);
     if (tag !== epoch) return;
     if (!id) salt = s;
-    session = { id, key, proof, contacts, version: result.version };
+    widget?.destroy();
+    widget = null;
+    session = {
+      id,
+      key,
+      proof: readonly ? null : proof,
+      contacts,
+      medical,
+      readonly,
+      salt: s,
+      version: result.version,
+    };
     reset();
     list();
   });
 }
 function sample() {
   session = {
+    medical: {},
+    readonly: true,
     contacts: [
       {
         name: "Alex Morgan",
@@ -194,38 +234,117 @@ const status = demo
   ? "Demo · Changes disappear when locked."
   : "Locks when hidden or idle for 2 minutes.";
 function list(notice = "") {
+  const current = session;
+  const openPanel = (view) =>
+    panel(
+      {
+        current,
+        active: () => session === current,
+        card,
+        bar,
+        exit,
+        list,
+        save,
+        api,
+        form,
+        message,
+        removeVault,
+        rotated: (s) => {
+          if (!current.id) salt = s;
+          if (session === current)
+            exit("Passphrase changed. Unlock with the new one.");
+        },
+      },
+      view,
+    );
   card.innerHTML =
     bar("Emergency contacts") +
-    `<input id="search" type="search" aria-label="Search contacts" placeholder="Search contacts" autocomplete="off"><div class="bar actions"><button class="primary" id="add">+ Add contact</button><button id="import">Import CSV</button></div><small id="notice"></small><div id="rows"></div><div class="note">${status}</div>${session.id ? '<details><summary>Manage my vault</summary><p id="identity"></p><button class="center danger" id="remove">Delete my vault</button></details>' : ""}`;
+    `<input id="search" type="search" aria-label="Search contacts" placeholder="Search contacts" autocomplete="off">
+  <div class="bar actions"><button id="medical">Medical card</button>${current.readonly ? "<small>Read-only · calls only</small>" : '<button id="tools">Vault tools</button>'}</div>
+  <small id="notice" role="status"></small><div id="rows"></div>
+  ${current.readonly ? "" : '<div class="bar actions"><button class="primary" id="add">+ Add contact</button><button id="import">Import</button></div>'}
+  <div class="note">${status}</div>`;
   $("notice").textContent =
-    notice || session.contacts.length + " / " + limit + " contacts";
-  $("import").onclick = () =>
-    importer({ card, bar, list, exit, save, current: session });
-  if (session.id) {
-    $("identity").textContent = "Vault ID: " + session.id;
-    $("remove").onclick = removeVault;
-  }
+    notice || current.contacts.length + " / " + limit + " contacts";
   $("lock").onclick = () => exit();
-  $("add").onclick = () => edit(-1);
+  $("medical").onclick = () => openPanel("medical");
+  if (!current.readonly) {
+    $("tools").onclick = () => openPanel("tools");
+    $("add").onclick = () => edit(-1);
+    $("import").onclick = () =>
+      importer({ card, bar, list, exit, save, current });
+  }
   $("search").oninput = () => {
     const q = $("search").value.toLowerCase().trim();
     const rows = $("rows");
     rows.replaceChildren();
-    session.contacts.forEach((c, i) => {
-      if (![c.name, c.number, c.relation].join(" ").toLowerCase().includes(q))
-        return;
-      const row = document.createElement("div");
-      row.className = "row";
-      row.innerHTML = `<div><b></b><small></small><a>${phone}</a></div><button>Edit</button>`;
-      row.querySelector("b").textContent = c.name;
-      row.querySelector("small").textContent =
-        (c.star ? "Priority · " : "") + c.relation;
-      const a = row.querySelector("a");
-      a.href = "tel:" + c.number.replace(/[^+0-9]/g, "");
-      a.append(c.number);
-      row.querySelector("button").onclick = () => edit(i);
-      rows.append(row);
-    });
+    let shown = 0;
+    const render = (start = 0) => {
+      for (let i = start; i < session.contacts.length; i++) {
+        const c = session.contacts[i];
+        if (![c.name, c.number, c.relation].join(" ").toLowerCase().includes(q))
+          continue;
+        if (shown === 35) {
+          const more = document.createElement("button");
+          more.className = "center";
+          more.textContent = "Show more contacts";
+          more.onclick = () => {
+            more.remove();
+            shown = 0;
+            render(i);
+          };
+          rows.append(more);
+          return;
+        }
+        shown++;
+        const row = document.createElement("div");
+        row.className = "row";
+        row.innerHTML = `<div><b></b><small></small><a>${phone}</a></div><button>Edit</button>`;
+        row.querySelector("b").textContent = c.name;
+        row.querySelector("small").textContent =
+          (c.star ? "Priority · " : "") + c.relation;
+        const a = row.querySelector("a");
+        a.href = "tel:" + c.number.replace(/[^+0-9]/g, "");
+        a.append(c.number);
+        const editButton = row.querySelector("button");
+        if (current.readonly) editButton.remove();
+        else {
+          editButton.onclick = () => edit(i);
+          const links = document.createElement("nav");
+          links.className = "quick";
+          links.innerHTML = "<button>Copy</button><a>SMS</a><a>WhatsApp</a>";
+          const [copy, sms, wa] = links.children,
+            num = c.number.replace(/[^+0-9]/g, "");
+          copy.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(num);
+              copy.textContent = "Copied";
+              setTimeout(() => (copy.textContent = "Copy"), 1800);
+            } catch {
+              if (row.isConnected)
+                $("notice").textContent =
+                  "Clipboard unavailable. Select the number to copy.";
+            }
+          };
+          sms.href = "sms:" + num;
+          if (num.startsWith("+") && num.length >= 8) {
+            wa.href = "https://wa.me/" + num.slice(1);
+            wa.rel = "noreferrer noopener";
+            wa.target = "_blank";
+          } else {
+            wa.href = "#";
+            wa.onclick = (e) => {
+              e.preventDefault();
+              $("notice").textContent =
+                "Edit this number to include + and the country code for WhatsApp.";
+            };
+          }
+          row.firstElementChild.append(links);
+        }
+        rows.append(row);
+      }
+    };
+    render();
     if (!rows.children.length)
       rows.innerHTML =
         "<p>" +
@@ -317,7 +436,9 @@ function removeVault() {
     }
   });
 }
-async function save(current, contacts, notice = "") {
+async function save(current, contacts, notice = "", medical = current.medical) {
+  if (current !== session || current.readonly)
+    throw Error("Unlock in full mode first.");
   if (contacts.length > limit)
     throw Error("Limit: " + limit + " phone numbers.");
   contacts.sort(
@@ -325,7 +446,7 @@ async function save(current, contacts, notice = "") {
       Number(!!b.star) - Number(!!a.star) || a.name.localeCompare(b.name),
   );
   if (!demo) {
-    const box = await seal(current.key, contacts);
+    const box = await seal(current.key, { contacts, medical });
     if (session !== current) return;
     current.version = (
       await api(
@@ -336,6 +457,7 @@ async function save(current, contacts, notice = "") {
   }
   if (session === current) {
     current.contacts = contacts;
+    current.medical = medical;
     list(notice);
   }
 }

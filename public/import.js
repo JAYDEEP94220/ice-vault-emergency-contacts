@@ -1,14 +1,17 @@
 import { parseCSV, detect, prepare, limit } from "./csv.js";
+import { phoneRows, vcard } from "./portable.js";
 const $ = (id) => document.getElementById(id);
 export function importer({ card, bar, list, exit, save, current }) {
   card.innerHTML =
     bar("Import contacts") +
     `
  <div class="importer">
- <p>Choose a UTF-8 CSV with column headings. Only selected contacts are saved, encrypted. Your file stays on this device.</p>
+ <p>Review contacts before saving. Only selected numbers are encrypted and added.</p>
+ <button id="device" class="primary">Choose from phone</button>
+ <small id="deviceHelp">Share only the names and numbers you select.</small>
  <details>${$("export-guide").innerHTML}</details>
- <label for="csv">Contacts file · up to 5 MB</label>
- <input id="csv" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values">
+ <label for="csv">CSV or vCard (.vcf) · up to 5 MB</label>
+ <input id="csv" type="file" accept=".vcf,.vcard,.csv,.tsv,text/vcard,text/x-vcard,text/csv,text/tab-separated-values">
  <div id="mapping"></div><div id="review"></div>
  <div class="error" id="error" role="alert"></div>
  <button class="primary" id="commit" disabled>Import selected</button>
@@ -23,7 +26,15 @@ export function importer({ card, bar, list, exit, save, current }) {
   let selected = new Set(),
     generation = 0;
   const room = limit - current.contacts.length;
-  file.onchange = async () => {
+  const device = $("device");
+  if (!navigator.contacts?.select || window.top !== window) {
+    device.hidden = true;
+    $("deviceHelp").textContent =
+      "This browser has no phone picker. Use a .vcf or CSV file, or try Chrome on Android.";
+  }
+  device.onclick = () => load(true);
+  file.onchange = () => load(false);
+  async function load(fromPhone) {
     const g = ++generation;
     selected.clear();
     commit.disabled = true;
@@ -32,13 +43,27 @@ export function importer({ card, bar, list, exit, save, current }) {
     mapping.replaceChildren();
     err.textContent = "";
     const data = file.files[0];
-    if (!data) return;
+    if (!data && !fromPhone) return;
     try {
-      if (data.size > 5000000)
+      if (!fromPhone && data.size > 5000000)
         throw Error("File exceeds 5 MB. Export a smaller group.");
-      const text = await data.text();
+      let parsed;
+      if (fromPhone) {
+        file.value = "";
+        const people = await navigator.contacts.select(["name", "tel"], {
+          multiple: true,
+        });
+        if (!people.length) return;
+        parsed = phoneRows(people);
+      } else {
+        const text = await data.text();
+        parsed =
+          /\.(vcf|vcard)$/i.test(data.name) || /^\s*BEGIN:VCARD/i.test(text)
+            ? vcard(text)
+            : parseCSV(text);
+      }
       if (!file.isConnected || g !== generation) return;
-      const { header, rows } = parseCSV(text),
+      const { header, rows } = parsed,
         guess = detect(header);
       function column(label, value, extra) {
         const el = document.createElement("label");
@@ -175,9 +200,12 @@ export function importer({ card, bar, list, exit, save, current }) {
       }
       update();
     } catch (e) {
-      if (file.isConnected) err.textContent = e.message;
+      if (file.isConnected && g === generation)
+        err.textContent = fromPhone
+          ? "No contacts shared. Try again or choose a file."
+          : e.message;
     }
-  };
+  }
   commit.onclick = async () => {
     if (!selected.size || commit.disabled) return;
     const area = card.querySelector(".importer");
